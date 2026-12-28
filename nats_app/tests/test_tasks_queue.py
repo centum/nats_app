@@ -121,6 +121,7 @@ async def test_subscribe_batch_messages(task_queue, mock_nc):
     task_queue.bind(mock_nc)
     mock_nc.js_pull_subscribe.assert_called_once()
 
+
 @pytest.mark.asyncio
 async def test_send_task_by_subject_valid(mock_nc):
     """Test send_task_by_subject with valid data."""
@@ -135,11 +136,13 @@ async def test_send_task_by_subject_valid(mock_nc):
     assert "args" in args[1]
     assert "kwargs" in args[1]
 
+
 @pytest.mark.asyncio
 async def test_send_task_by_subject_invalid_subject(mock_nc):
     """Test send_task_by_subject with an invalid subject."""
     with pytest.raises(ValueError):
         await send_task_by_subject(mock_nc, "", 1, key="value")
+
 
 @pytest.mark.asyncio
 async def test_send_task_by_subject_error_handling(mock_nc):

@@ -1,6 +1,6 @@
 import asyncio
 from collections import defaultdict
-from typing import Any, Optional
+from typing import Any
 
 import pytest
 from nats.aio.msg import Msg
@@ -52,7 +52,7 @@ async def test_rpc_call_w_validate_wo_param(nc):
 async def test_rpc_call_invalid_args(nc):
     @nc.push_subscribe("app.subject.validate_echo", queue="worker")
     @validate_args(by_pass_msg="msg")
-    async def rpc_func_echo(data: str, val: int, key: bool, var1: Optional[float], var2: float, msg: Any) -> str:
+    async def rpc_func_echo(data: str, val: int, key: bool, var1: float | None, var2: float, msg: Any) -> str:
         return f"Response: {data} Msg.data: {msg.data}"
 
     await nc.connect()

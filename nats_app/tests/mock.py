@@ -3,7 +3,7 @@ import random
 import string
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import Any, Optional
+from typing import Any
 from urllib.parse import ParseResult, urlparse
 
 import nats.js
@@ -72,8 +72,8 @@ class MockSubscriber:
     async def fetch(
         self,
         batch: int = 1,
-        timeout: Optional[float] = 5,
-        heartbeat: Optional[float] = None,
+        timeout: float | None = 5,
+        heartbeat: float | None = None,
     ) -> list[Msg]:
         return self._stream_data
 
@@ -109,19 +109,19 @@ class MockJetStreamContext(nats.js.JetStreamContext):
             ),
         )
 
-    async def stream_info(self, name: str, subjects_filter: Optional[str] = None) -> StreamInfo:
+    async def stream_info(self, name: str, subjects_filter: str | None = None) -> StreamInfo:
         return StreamInfo(
             config=StreamConfig(name=name, subjects=[subjects_filter]),
             state=StreamState(messages=1, bytes=1, first_seq=1, last_seq=1, consumer_count=1),
         )
 
-    async def add_stream(self, config: Optional[StreamConfig] = None, **params) -> StreamInfo:
+    async def add_stream(self, config: StreamConfig | None = None, **params) -> StreamInfo:
         return StreamInfo(
             config=StreamConfig(),
             state=StreamState(messages=1, bytes=1, first_seq=1, last_seq=1, consumer_count=1),
         )
 
-    async def update_stream(self, config: Optional[StreamConfig] = None, **params) -> StreamInfo:
+    async def update_stream(self, config: StreamConfig | None = None, **params) -> StreamInfo:
         return StreamInfo(
             config=StreamConfig(),
             state=StreamState(messages=1, bytes=1, first_seq=1, last_seq=1, consumer_count=1),
@@ -130,20 +130,20 @@ class MockJetStreamContext(nats.js.JetStreamContext):
     async def subscribe(
         self,
         subject: str,
-        queue: Optional[str] = None,
-        cb: Optional[Callback] = None,
-        durable: Optional[str] = None,
-        stream: Optional[str] = None,
-        config: Optional[ConsumerConfig] = None,
+        queue: str | None = None,
+        cb: Callback | None = None,
+        durable: str | None = None,
+        stream: str | None = None,
+        config: ConsumerConfig | None = None,
         manual_ack: bool = False,
         ordered_consumer: bool = False,
-        idle_heartbeat: Optional[float] = None,
+        idle_heartbeat: float | None = None,
         flow_control: bool = False,
         pending_msgs_limit: int = DEFAULT_JS_SUB_PENDING_MSGS_LIMIT,
         pending_bytes_limit: int = DEFAULT_JS_SUB_PENDING_BYTES_LIMIT,
-        deliver_policy: Optional[DeliverPolicy] = None,
-        headers_only: Optional[bool] = None,
-        inactive_threshold: Optional[float] = None,
+        deliver_policy: DeliverPolicy | None = None,
+        headers_only: bool | None = None,
+        inactive_threshold: float | None = None,
     ):
         assert cb is not None, "test sync push push_subscribe not provided"
 
@@ -161,9 +161,9 @@ class MockJetStreamContext(nats.js.JetStreamContext):
     async def pull_subscribe(
         self,
         subject: str,
-        durable: Optional[str] = None,
-        stream: Optional[str] = None,
-        config: Optional[ConsumerConfig] = None,
+        durable: str | None = None,
+        stream: str | None = None,
+        config: ConsumerConfig | None = None,
         pending_msgs_limit: int = DEFAULT_JS_SUB_PENDING_MSGS_LIMIT,
         pending_bytes_limit: int = DEFAULT_JS_SUB_PENDING_BYTES_LIMIT,
         inbox_prefix: bytes = INBOX_PREFIX,
@@ -176,9 +176,9 @@ class MockJetStreamContext(nats.js.JetStreamContext):
         self,
         subject: str,
         payload: bytes = b"",
-        timeout: Optional[float] = None,
-        stream: Optional[str] = None,
-        headers: Optional[dict] = None,
+        timeout: float | None = None,
+        stream: str | None = None,
+        headers: dict | None = None,
     ) -> PubAck:
         groups = self._stream.get(subject, {})
         ret = None
@@ -216,9 +216,9 @@ class MockJetStreamContext(nats.js.JetStreamContext):
         self,
         subject: str,
         payload: bytes = b"",
-        wait_stall: Optional[float] = None,
-        stream: Optional[str] = None,
-        headers: Optional[dict] = None,
+        wait_stall: float | None = None,
+        stream: str | None = None,
+        headers: dict | None = None,
     ) -> asyncio.Future[PubAck]:
         raise NotImplementedError()
         # async def _ret() -> PubAck:
@@ -257,7 +257,7 @@ class MockClient:
         self._connected = True
 
     @property
-    def connected_url(self) -> Optional[ParseResult]:
+    def connected_url(self) -> ParseResult | None:
         if self._current_server and self.is_connected:
             return urlparse(self._current_server)
         return None
@@ -287,7 +287,7 @@ class MockClient:
         self,
         subject: str,
         payload: bytes = b"",
-        headers: Optional[dict[str, Any]] = None,
+        headers: dict[str, Any] | None = None,
         *args,
         **kwargs,
     ) -> Msg:
@@ -350,7 +350,7 @@ class MockClient:
         self,
         subject,
         payload: bytes = b"",
-        headers: Optional[dict[str, str]] = None,
+        headers: dict[str, str] | None = None,
         *args,
         **kwargs,
     ) -> None:
@@ -371,7 +371,7 @@ class MockClient:
             await self._js.publish(subject, payload, *args, headers=headers, **kwargs)
 
     @property
-    def last_error(self) -> Optional[Exception]:
+    def last_error(self) -> Exception | None:
         return None
 
     @property
