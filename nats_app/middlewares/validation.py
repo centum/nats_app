@@ -1,5 +1,4 @@
 from functools import wraps
-from typing import Optional
 
 from nats.aio.msg import Msg
 from pydantic import validate_call
@@ -7,7 +6,7 @@ from pydantic import validate_call
 from nats_app.marshaling import from_bytes, normalize_payload, to_bytes
 
 
-def bytes_to_str(by_pass_msg: Optional[str] = None):
+def bytes_to_str(by_pass_msg: str | None = None):
     _by_pass_msg = None
 
     def _func(next_handler):
@@ -30,7 +29,7 @@ def bytes_to_str(by_pass_msg: Optional[str] = None):
     return _func(by_pass_msg)
 
 
-def validate_args(by_pass_msg: Optional[str] = None):
+def validate_args(by_pass_msg: str | None = None):
     _by_pass_msg = None
 
     def _func(next_handler):

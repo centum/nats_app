@@ -1,9 +1,9 @@
 import contextlib
 import logging
 from collections import defaultdict
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Callable
 from functools import wraps
-from typing import Callable, Optional
+from typing import Any
 
 import ujson
 from nats.aio.msg import Msg, MsgAlreadyAckdError
@@ -19,7 +19,7 @@ class MetaTask(BaseModel):
     task: str | None = None
     args: tuple | list
     kwargs: dict
-    _msg: Optional[any] = PrivateAttr()
+    _msg: Any | None = PrivateAttr()
 
     @classmethod
     def from_msg(cls, msg: Msg) -> "MetaTask":
@@ -45,11 +45,11 @@ class MetaTask(BaseModel):
             await self.nak(delay=self.retry_delay(delay) or delay)
             return True
 
-    def retry_delay(self, delay: int) -> Optional[int]:
+    def retry_delay(self, delay: int) -> int | None:
         return delay + (self.metadata.num_delivered - 1) * 2 if self._msg else None
 
     @property
-    def header(self) -> Optional[dict[str, str]]:
+    def header(self) -> dict[str, str] | None:
         return self._msg.header if self._msg else None
 
     @property
@@ -68,10 +68,10 @@ class MetaTask(BaseModel):
 class TaskParams(BaseModel):
     fn: Callable[..., Awaitable]
     skip_validate: bool = False
-    subject: Optional[str] = None
+    subject: str | None = None
     batch: int = 1
-    timeout: Optional[int] = None
-    consumer_config: Optional[ConsumerConfig] = None
+    timeout: int | None = None
+    consumer_config: ConsumerConfig | None = None
     max_retry: int = 5
     fail_delay: int = 60
 
@@ -84,11 +84,11 @@ class TaskQueue:
     def __init__(
         self,
         *,
-        stream_config: Optional[StreamConfig] = None,
-        subjects: Optional[list[str]] = None,
-        stream_name: Optional[str] = None,
+        stream_config: StreamConfig | None = None,
+        subjects: list[str] | None = None,
+        stream_name: str | None = None,
         storage: StorageType = StorageType.FILE,
-        durable: Optional[str] = None,
+        durable: str | None = None,
         clean_bad_messages: bool = False,
     ):
         self._nc = None
@@ -127,7 +127,7 @@ class TaskQueue:
         else:
             return subject[:-1] + "task"
 
-    def _get_subject(self, subject: Optional[str]):
+    def _get_subject(self, subject: str | None):
         if not subject:
             return self.default_subject
         subj = subject.rstrip("*")
@@ -159,14 +159,14 @@ class TaskQueue:
     def task(
         self,
         cb=None,
-        subject: Optional[str] = None,
+        subject: str | None = None,
         *,
         batch: int = 1,
-        timeout: Optional[int] = None,
-        consumer_config: Optional[ConsumerConfig] = None,
+        timeout: int | None = None,
+        consumer_config: ConsumerConfig | None = None,
         ack_policy: AckPolicy = AckPolicy.EXPLICIT,
-        ack_wait: Optional[float] = None,
-        backoff: Optional[list[float]] = None,  # in seconds, overrides ack_wait
+        ack_wait: float | None = None,
+        backoff: list[float] | None = None,  # in seconds, overrides ack_wait
         max_retry: int = 5,
         fail_delay: int = 60,
         skip_validate: bool = False,
@@ -253,7 +253,7 @@ class TaskQueue:
             if len(set(v)) > 1:
                 raise ValueError(f"batch message on subject='{subject}' received multiple task params={task_params}")
 
-    async def _parse_msg(self, m: Msg) -> Optional[MetaTask]:
+    async def _parse_msg(self, m: Msg) -> MetaTask | None:
         try:
             return MetaTask.from_msg(m)
         except Exception:

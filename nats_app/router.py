@@ -1,5 +1,4 @@
 import asyncio
-from typing import Optional
 
 from nats.aio import subscription
 from nats.js import api, client
@@ -28,11 +27,11 @@ class NATSRouter:
         self,
         subject,
         queue: str = "",
-        future: Optional[asyncio.Future] = None,
+        future: asyncio.Future | None = None,
         max_msgs: int = 0,
         pending_msgs_limit: int = subscription.DEFAULT_SUB_PENDING_MSGS_LIMIT,
         pending_bytes_limit: int = subscription.DEFAULT_SUB_PENDING_BYTES_LIMIT,
-        by_pass_msg: Optional[str] = False,
+        by_pass_msg: str | None = False,
     ):
         def wrapper(fn):
             self.push_subscribers.append(
@@ -52,19 +51,19 @@ class NATSRouter:
     def js_push_subscribe(
         self,
         subject: str,
-        queue: Optional[str] = None,
-        durable: Optional[str] = None,
-        stream: Optional[str] = None,
-        config: Optional[api.ConsumerConfig] = None,
+        queue: str | None = None,
+        durable: str | None = None,
+        stream: str | None = None,
+        config: api.ConsumerConfig | None = None,
         manual_ack: bool = False,
         ordered_consumer: bool = False,
-        idle_heartbeat: Optional[float] = None,
+        idle_heartbeat: float | None = None,
         flow_control: bool = False,
         pending_msgs_limit: int = client.DEFAULT_JS_SUB_PENDING_MSGS_LIMIT,
         pending_bytes_limit: int = client.DEFAULT_JS_SUB_PENDING_BYTES_LIMIT,
-        deliver_policy: Optional[api.DeliverPolicy] = None,
-        headers_only: Optional[bool] = None,
-        inactive_threshold: Optional[float] = None,
+        deliver_policy: api.DeliverPolicy | None = None,
+        headers_only: bool | None = None,
+        inactive_threshold: float | None = None,
     ):
         def wrapper(fn):
             self.js_push_subscribers.append(
@@ -92,15 +91,15 @@ class NATSRouter:
     def js_pull_subscribe(
         self,
         subject: str,
-        durable: Optional[str] = None,
-        stream: Optional[str] = None,
-        config: Optional[api.ConsumerConfig] = None,
+        durable: str | None = None,
+        stream: str | None = None,
+        config: api.ConsumerConfig | None = None,
         pending_msgs_limit: int = client.DEFAULT_JS_SUB_PENDING_MSGS_LIMIT,
         pending_bytes_limit: int = client.DEFAULT_JS_SUB_PENDING_BYTES_LIMIT,
         inbox_prefix: bytes = api.INBOX_PREFIX,
         batch: int = 1,
-        timeout: Optional[float] = None,
-        heartbeat: Optional[float] = None,
+        timeout: float | None = None,
+        heartbeat: float | None = None,
     ):
         def wrapper(fn):
             self.js_pull_subscribers.append(

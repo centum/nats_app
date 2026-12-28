@@ -3,7 +3,7 @@ import importlib
 import logging
 from collections.abc import Sequence
 from enum import Enum
-from typing import Any, Optional
+from typing import Any
 
 import nats
 from nats.aio import subscription
@@ -101,7 +101,7 @@ class NATS(nats.NATS):
 class NATSApp:
     _connection_kwargs: dict
     _nc: NATS | None = None
-    _js: Optional[JetStreamContext] = None
+    _js: JetStreamContext | None = None
     _js_opts: dict[str, Any] = {}
     _jetstream_configs: list[StreamConfig]
     _kv_configs: list[KeyValueConfig]
@@ -109,14 +109,14 @@ class NATSApp:
     _js_push_subscribers: list[PushSubscriptionMeta]
     _subscriptions: list[subscription.Subscription] = []
     _js_pull_subscribers_tasks: set[asyncio.Task] = set()
-    middlewares: Optional[list]
+    middlewares: list | None
     _skip_consume: bool = False
 
     def __init__(
         self,
-        servers: Optional[list[str]] = None,
-        js_opts: Optional[dict[str, Any]] = None,
-        middlewares: Optional[Sequence] = None,
+        servers: list[str] | None = None,
+        js_opts: dict[str, Any] | None = None,
+        middlewares: Sequence | None = None,
         **kwargs,
     ) -> None:
         """
@@ -347,9 +347,9 @@ class NATSApp:
     async def publish(
         self,
         subject: str,
-        payload: Optional[dict] | bytes = None,
+        payload: dict | None | bytes = None,
         reply: str = "",
-        headers: Optional[dict[str, str]] = None,
+        headers: dict[str, str] | None = None,
     ) -> None:
         """Publish a message."""
         if not isinstance(payload, bytes):
@@ -363,7 +363,7 @@ class NATSApp:
         payload: Any,
         timeout: float = 0.5,
         old_style: bool = False,
-        headers: Optional[dict[str, Any]] = None,
+        headers: dict[str, Any] | None = None,
     ):
         """Send a request."""
         if not isinstance(payload, bytes):
@@ -378,7 +378,7 @@ class NATSApp:
         self,
         subject,
         queue: str = "",
-        future: Optional[asyncio.Future] = None,
+        future: asyncio.Future | None = None,
         max_msgs: int = 0,
         pending_msgs_limit: int = subscription.DEFAULT_SUB_PENDING_MSGS_LIMIT,
         pending_bytes_limit: int = subscription.DEFAULT_SUB_PENDING_BYTES_LIMIT,
@@ -403,19 +403,19 @@ class NATSApp:
     def js_push_subscribe(
         self,
         subject: str,
-        queue: Optional[str] = None,
-        durable: Optional[str] = None,
-        stream: Optional[str] = None,
-        config: Optional[api.ConsumerConfig] = None,
+        queue: str | None = None,
+        durable: str | None = None,
+        stream: str | None = None,
+        config: api.ConsumerConfig | None = None,
         manual_ack: bool = False,
         ordered_consumer: bool = False,
-        idle_heartbeat: Optional[float] = None,
+        idle_heartbeat: float | None = None,
         flow_control: bool = False,
         pending_msgs_limit: int = client.DEFAULT_JS_SUB_PENDING_MSGS_LIMIT,
         pending_bytes_limit: int = client.DEFAULT_JS_SUB_PENDING_BYTES_LIMIT,
-        deliver_policy: Optional[api.DeliverPolicy] = None,
-        headers_only: Optional[bool] = None,
-        inactive_threshold: Optional[float] = None,
+        deliver_policy: api.DeliverPolicy | None = None,
+        headers_only: bool | None = None,
+        inactive_threshold: float | None = None,
     ):
         """Decorator for jetstream push_subscribe handler."""
 
@@ -445,15 +445,15 @@ class NATSApp:
     def js_pull_subscribe(
         self,
         subject: str,
-        durable: Optional[str] = None,
-        stream: Optional[str] = None,
-        config: Optional[api.ConsumerConfig] = None,
+        durable: str | None = None,
+        stream: str | None = None,
+        config: api.ConsumerConfig | None = None,
         pending_msgs_limit: int = client.DEFAULT_JS_SUB_PENDING_MSGS_LIMIT,
         pending_bytes_limit: int = client.DEFAULT_JS_SUB_PENDING_BYTES_LIMIT,
         inbox_prefix: bytes = api.INBOX_PREFIX,
         batch: int = 1,
-        timeout: Optional[float] = None,
-        heartbeat: Optional[float] = None,
+        timeout: float | None = None,
+        heartbeat: float | None = None,
     ):
         """Decorator for jetstream pull_subscribe handler."""
 
@@ -567,10 +567,10 @@ class NATSApp:
     def create_queue(
         self,
         subjects: list[str],
-        stream_name: Optional[str] = None,
+        stream_name: str | None = None,
         storage: StorageType = StorageType.FILE,
-        stream_config: Optional[StreamConfig] = None,
-        durable: Optional[str] = None,
+        stream_config: StreamConfig | None = None,
+        durable: str | None = None,
     ) -> TaskQueue:
         tq = TaskQueue(
             subjects=subjects,
