@@ -1,30 +1,11 @@
 import json
-from unittest.mock import AsyncMock, MagicMock, Mock
+from unittest.mock import AsyncMock
 
 import pytest
+from nats.aio.msg import Msg
 from nats.js.api import StorageType, StreamConfig
 
 from nats_app.tasks_queue import MetaTask, TaskParams, TaskQueue, send_task_by_subject
-
-
-@pytest.fixture
-def mock_nc():
-    """Fixture to mock the NATS connection."""
-    nc = MagicMock()
-    nc._jetstream_configs = []
-    nc.js_pull_subscribe = Mock()
-    nc.publish = AsyncMock()
-    return nc
-
-
-@pytest.fixture
-def task_queue():
-    """Fixture to create a TaskQueue instance."""
-    return TaskQueue(
-        subjects=["test.subject.*"],
-        stream_name="test_stream",
-        storage=StorageType.MEMORY,
-    )
 
 
 def test_task_queue_initialization():
@@ -120,6 +101,93 @@ async def test_subscribe_batch_messages(task_queue, mock_nc):
 
     task_queue.bind(mock_nc)
     mock_nc.js_pull_subscribe.assert_called_once()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("clean_bad_messages", [True, False])
+async def test_bad_message_acked_once_and_batch_continues(task_queue, mock_nc, clean_bad_messages):
+    processed = []
+    task_queue.clean_bad_messages = clean_bad_messages
+
+    @task_queue.task(subject="test.subject.task")
+    async def sample_task(value):
+        processed.append(value)
+
+    task_queue.bind(mock_nc)
+    handler = mock_nc.js_pull_subscribe.return_value.call_args.args[0]
+    client = AsyncMock()
+    good_data = json.dumps({"task": sample_task.task_name, "args": ["good"], "kwargs": {}}).encode()
+
+    await handler(
+        [
+            Msg(_client=client, subject="test.subject.task", reply="ack.bad", data=b"not json"),
+            Msg(_client=client, subject="test.subject.task", reply="ack.good", data=good_data),
+        ]
+    )
+
+    assert processed == ["good"]
+    assert [call.args[0] for call in client.publish.await_args_list] == ["ack.bad", "ack.good"]
+
+
+@pytest.mark.asyncio
+async def test_unregistered_task_left_for_redelivery_and_batch_continues(task_queue, mock_nc):
+    processed = []
+
+    @task_queue.task(subject="test.subject.task")
+    async def sample_task(value):
+        processed.append(value)
+
+    task_queue.bind(mock_nc)
+    handler = mock_nc.js_pull_subscribe.return_value.call_args.args[0]
+    client = AsyncMock()
+
+    await handler(
+        [
+            Msg(
+                _client=client,
+                subject="test.subject.task",
+                reply=f"ack.{value}",
+                data=json.dumps({"task": task_name, "args": [value], "kwargs": {}}).encode(),
+            )
+            for task_name, value in (("unknown", "bad"), (sample_task.task_name, "good"))
+        ]
+    )
+
+    assert processed == ["good"]
+    assert [call.args for call in client.publish.await_args_list] == [
+        ("ack.bad", b'-NAK {"delay": 60000000000}'),
+        ("ack.good",),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_batch_task_gets_only_valid_messages(task_queue, mock_nc):
+    batches = []
+
+    @task_queue.task(subject="test.subject.task", batch=3)
+    async def sample_task(data):
+        batches.append([d.args for d in data])
+
+    task_queue.bind(mock_nc)
+    handler = mock_nc.js_pull_subscribe.return_value.call_args.args[0]
+    client = AsyncMock()
+    unknown, good = (
+        json.dumps({"task": task_name, "args": ["value"], "kwargs": {}}).encode()
+        for task_name in ("unknown", sample_task.task_name)
+    )
+
+    await handler(
+        [
+            Msg(_client=client, subject="test.subject.task", reply=f"ack.{i}", data=data)
+            for i, data in enumerate([b"not json", unknown, good], start=1)
+        ]
+    )
+
+    assert batches == [[["value"]]]
+    assert [call.args for call in client.publish.await_args_list] == [
+        ("ack.1",),
+        ("ack.2", b'-NAK {"delay": 60000000000}'),
+    ]
 
 
 @pytest.mark.asyncio

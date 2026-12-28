@@ -250,6 +250,7 @@ class MockClient:
         self._js = None
 
     async def connect(self, **options) -> None:
+        self._options = options
         servers = options.get("servers", "mock")
         if not isinstance(servers, list):
             servers = servers.split(",")

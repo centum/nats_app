@@ -39,7 +39,7 @@ def validate_args(by_pass_msg: str | None = None):
             args, kwargs = data.get("args", []), data.get("kwargs", {})
             if _by_pass_msg:
                 kwargs[_by_pass_msg] = msg
-            result = await validate_call(next_handler)(*args, **kwargs)
+            result = await validate_call(config={"hide_input_in_errors": True})(next_handler)(*args, **kwargs)
             if result is not None and not isinstance(result, bytes):
                 result = to_bytes(normalize_payload(result))
             return result
