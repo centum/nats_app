@@ -55,3 +55,16 @@ async def handler(msgs: list[Msg]):
 await nc.js.publish("app.subject.js.subs", b"TEST123")
 ```
 
+### Logging
+
+Messages above DEBUG do not include payloads: task arguments, message data and results are logged at DEBUG only.
+To see them, enable DEBUG for the `nats_app` loggers. RPC requests are logged only if you add the `log_request` middleware before `connect()`:
+
+```python
+from nats_app.middlewares.log import log_request
+
+logging.getLogger("nats_app").setLevel(logging.DEBUG)
+nc.add_middlewares([log_request])
+```
+
+DEBUG output may contain sensitive data. Validation errors are logged with their error types only, and NATS client errors with their class name only. Tracebacks of other exceptions include the exception text, which can contain payload data.

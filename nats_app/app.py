@@ -13,7 +13,7 @@ from nats.js.api import KeyValueConfig, StorageType, StreamConfig
 from nats.js.client import KV_STREAM_TEMPLATE
 from nats.js.errors import BucketNotFoundError, NotFoundError
 
-from nats_app.errors import default_error_handler
+from nats_app.errors import default_error_handler, loggable_exception
 from nats_app.marshaling import from_bytes, normalize_payload, to_bytes
 from nats_app.meta import PullSubscriptionMeta, PushSubscriptionMeta, SubscriptionMeta
 from nats_app.middlewares.common import errors_handler, responder
@@ -64,8 +64,8 @@ class NATS(nats.NATS):
                     except TimeoutError:
                         logger.debug(f"fetch message timeout {_i_msg}")
                         continue
-                    except Exception:
-                        logger.exception(f"process error {_i_msg}")
+                    except Exception as e:
+                        logger.error(f"process error {_i_msg}", exc_info=loggable_exception(e))
                     await asyncio.sleep(1)
             finally:
                 if pull_task:
@@ -157,13 +157,14 @@ class NATSApp:
                 await self._nc._js_pull_subscriber_cancel()
 
         async def reconnected_cb():
-            logger.info(f"NATS reconnected {self._nc.connected_url.netloc}")
+            logger.info(f"NATS reconnected {self._address_without_credentials}")
             if not self._skip_consume:
                 await self._js_pull_subscribe_all()
             logger.info("NATS resubscribe")
 
         async def error_cb(e):
-            logger.info(f"NATS was an error: {e}")
+            logger.info(f"NATS was an error: {type(e).__name__}")
+            logger.debug("NATS was an error: %s", e)
 
         async def closed_cb():
             logger.info("NATS connection is closed")
@@ -182,7 +183,7 @@ class NATSApp:
         connection_kwargs.update(options)
 
         await self._nc.connect(**connection_kwargs)
-        logger.info(f"Connected to NATS on {self._nc.connected_url.netloc}")
+        logger.info(f"Connected to NATS on {self._address_without_credentials}")
         self._bind_task_queue()
         await self._streams_create_or_update()
         await self._kv_create_or_update()
@@ -190,6 +191,10 @@ class NATSApp:
         if not self._skip_consume:
             await self._js_push_subscribe_all()
             await self._js_pull_subscribe_all()
+
+    @property
+    def _address_without_credentials(self) -> str:
+        return self._nc.connected_url.netloc.rpartition("@")[2]
 
     def __getattr__(self, name):
         return getattr(self._nc, name)

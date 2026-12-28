@@ -10,6 +10,7 @@ from nats.aio.msg import Msg, MsgAlreadyAckdError
 from nats.js.api import AckPolicy, ConsumerConfig, StorageType, StreamConfig
 from pydantic import BaseModel, PrivateAttr, validate_call
 
+from nats_app.errors import loggable_exception
 from nats_app.marshaling import normalize_payload
 
 logger = logging.getLogger(__name__)
@@ -149,9 +150,13 @@ class TaskQueue:
             )
 
             await self._nc.publish(subject, meta.model_dump(mode="json"))
-            logger.info(
-                f"pub task message '{meta.task}' to subject '{subject}' to stream '{self.stream_name}'"
-                f"with args={meta.args} kwargs={meta.kwargs}"
+            logger.info(f"pub task message '{meta.task}' to subject '{subject}' to stream '{self.stream_name}'")
+            logger.debug(
+                "pub task message '%s' to subject '%s' with args=%s kwargs=%s",
+                meta.task,
+                subject,
+                meta.args,
+                meta.kwargs,
             )
 
         return _delay_fn
@@ -173,7 +178,7 @@ class TaskQueue:
     ):
         def wrapper(fn):
             if not skip_validate and batch == 1:
-                fn = validate_call(fn)
+                fn = validate_call(config={"hide_input_in_errors": True})(fn)
 
             fn.task_name = _get_fn_name(fn)
             fn.subject = self._get_subject(subject)
@@ -253,13 +258,12 @@ class TaskQueue:
             if len(set(v)) > 1:
                 raise ValueError(f"batch message on subject='{subject}' received multiple task params={task_params}")
 
-    async def _parse_msg(self, m: Msg) -> MetaTask | None:
+    def _parse_msg(self, m: Msg) -> MetaTask | None:
         try:
             return MetaTask.from_msg(m)
         except Exception:
             if self.clean_bad_messages:
-                logger.warning(f"fail to parse message: {m.data} - cleaning up")
-                await m.ack()
+                logger.warning(f"fail to parse message on subject: {m.subject} ({len(m.data)} bytes)")
             return None
 
     def _subscribe_on_jetstream(self, subject: str, task_params: dict[str, TaskParams]):
@@ -281,12 +285,18 @@ class TaskQueue:
 
             data = []
             for msg in msgs:
-                d = await self._parse_msg(msg)
-                if d is not None:
-                    data.append(d)
-                else:
-                    logger.error(f"drop message on subject: {msg.subject} - wrong input params: {msg.data}")
+                d = self._parse_msg(msg)
+                if d is None:
+                    logger.error(f"drop message on subject: {msg.subject} - wrong input params ({len(msg.data)} bytes)")
+                    logger.debug("drop message on subject: %s - wrong input params: %s", msg.subject, msg.data)
                     await msg.ack()
+                elif d.task and d.task not in task_params:
+                    # another handler of the same durable, or a newer consumer version, may know the task
+                    logger.error(f"unregistered task on subject: {msg.subject} - redeliver ({len(msg.data)} bytes)")
+                    logger.debug("unregistered task on subject: %s - redeliver: %s", msg.subject, msg.data)
+                    await msg.nak(delay=tp.fail_delay)
+                else:
+                    data.append(d)
 
             if not data:
                 return
@@ -308,9 +318,10 @@ class TaskQueue:
                 await _process_task(task_name, task_param, task_data)
 
         async def _process_task(task_name: str, task_param: TaskParams, data: list[MetaTask]):
-            params = ujson.dumps([{"args": d.args, "kwargs": d.kwargs} for d in data])
+            payloads = [d._msg.data for d in data]
             try:
-                logger.info(f"call task='{task_name}'({params})")
+                logger.info(f"call task='{task_name}'")
+                logger.debug("call task='%s'(%s)", task_name, payloads)
                 if is_batch:
                     result = await task_param.fn(data)
                 else:
@@ -320,34 +331,36 @@ class TaskQueue:
                     await data[len(data) - 1].ack()
 
                 self.tasks_processed += 1
-                logger.info(f"finish task='{task_name}'({params}) result={result}")
+                logger.info(f"finish task='{task_name}'")
+                logger.debug("finish task='%s'(%s) result=%s", task_name, payloads, result)
+                return
 
-            except Exception:
+            except Exception as e:
                 self.tasks_failed += 1
-                logger.exception(f"fail task: {task_name}({params})")
-                if not is_batch:
-                    msg = data[0]
-                    num_delivered = msg.metadata.num_delivered
+                logger.error(f"fail task: {task_name}", exc_info=loggable_exception(e))
+
+            # outside the except block, or a failed ack/nak would carry the task exception in its traceback
+            if not is_batch:
+                msg = data[0]
+                num_delivered = msg.metadata.num_delivered
+                if num_delivered > task_param.max_retry:
+                    await msg.ack()
+                    logger.warning(f"stop retry fail task: {task_name} - reach max retry count")
+                else:
+                    delay = task_param.fail_delay + (num_delivered - 1) * 2
+                    await msg.nak(delay=delay)
+                    logger.warning(f"retry fail task: {task_name} - retry={num_delivered} delay={delay}")
+
+            else:
+                if tp.consumer_config.ack_policy == AckPolicy.ALL:
+                    num_delivered = min([d.metadata.num_delivered for d in data])
                     if num_delivered > task_param.max_retry:
-                        await msg.ack()
-                        logger.warning(f"stop retry fail task: {task_name}({params}) - reach max retry count")
+                        await data[len(data) - 1].ack()
+                        logger.warning(f"stop retry fail task: {task_name} - reach max retry count")
                     else:
                         delay = task_param.fail_delay + (num_delivered - 1) * 2
-                        await msg.nak(delay=delay)
-                        logger.warning(f"retry fail task: {task_name}({params}) - retry={num_delivered} delay={delay}")
-
-                else:
-                    if tp.consumer_config.ack_policy == AckPolicy.ALL:
-                        num_delivered = min([d.metadata.num_delivered for d in data])
-                        if num_delivered > task_param.max_retry:
-                            await data[len(data) - 1].ack()
-                            logger.warning(f"stop retry fail task: {task_name}({params}) - reach max retry count")
-                        else:
-                            delay = task_param.fail_delay + (num_delivered - 1) * 2
-                            await data[len(data) - 1].nak(delay=delay)
-                            logger.warning(
-                                f"retry fail task: {task_name}({params}) - retry={num_delivered} delay={delay}"
-                            )
+                        await data[len(data) - 1].nak(delay=delay)
+                        logger.warning(f"retry fail task: {task_name} - retry={num_delivered} delay={delay}")
 
         logger.info(
             f"register consumer '{self.durable}' durable '{self.durable}' "
@@ -365,4 +378,7 @@ async def send_task_by_subject(nc, subject, *args, **kwargs) -> None:
     )
 
     await nc.publish(subject, meta.model_dump(mode="json"))
-    logger.info(f"pub task message '{meta.task}' to subject '{subject}' with args={meta.args} kwargs={meta.kwargs}")
+    logger.info(f"pub task message '{meta.task}' to subject '{subject}'")
+    logger.debug(
+        "pub task message '%s' to subject '%s' with args=%s kwargs=%s", meta.task, subject, meta.args, meta.kwargs
+    )
