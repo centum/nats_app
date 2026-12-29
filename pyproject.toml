@@ -30,7 +30,7 @@ python = "^3.12"
 nats-py = "^2.9"
 pydantic = "^2"
 fastapi = ">=0.115,<0.169"
-ujson = "^5.10"
+ujson = "^5.13"
 
 [tool.poetry.group.dev.dependencies]
 pytest = "^8"
