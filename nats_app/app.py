@@ -548,7 +548,7 @@ class NATSApp:
                 self._subscriptions.append(sub)
                 logger.info("NATS push_subscribe jetstream push handler on subject: %s", r.subject)
                 return
-            except asyncio.TimeoutError:
+            except TimeoutError:
                 try_connect -= 1
                 if try_connect == 0:
                     raise
